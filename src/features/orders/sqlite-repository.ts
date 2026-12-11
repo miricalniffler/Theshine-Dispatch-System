@@ -73,8 +73,22 @@ export async function listSqliteOrders(filters: OrderFilters = {}) {
   // A direct search is also a recovery path for older orders, so it must not
   // be hidden behind the default upcoming-date window.
   const dateRange = keyword ? undefined : bangkokDateRange(filters);
+  // The 13 December midnight ride is also part of the previous evening's
+  // dispatch plan. Show the same record on the 12th without duplicating it or
+  // changing its actual service date. The exact instant prevents a later
+  // reschedule from continuing to appear in the wrong day's list.
+  const specialDay = "2026-12-12";
+  const includesSpecialDay = dateRange &&
+    (!("equals" in dateRange) || dateRange.equals === specialDay) &&
+    (!("gte" in dateRange) || !dateRange.gte || specialDay >= dateRange.gte) &&
+    (!("gt" in dateRange) || !dateRange.gt || specialDay > dateRange.gt) &&
+    (!("lte" in dateRange) || !dateRange.lte || specialDay <= dateRange.lte) &&
+    (!("startsWith" in dateRange) || !dateRange.startsWith || specialDay.startsWith(dateRange.startsWith));
   const where: Prisma.OrderWhereInput = {
-    ...(dateRange ? { serviceDate: dateRange } : {}),
+    ...(dateRange ? includesSpecialDay ? { OR: [
+      { serviceDate: dateRange },
+      { platformOrderNumber: "1251744", city: "吉隆坡", serviceDate: "2026-12-13", pickupDateTime: new Date("2026-12-12T16:00:00.000Z") },
+    ] } : { serviceDate: dateRange } : {}),
     ...(filters.city ? { city: filters.city } : {}),
     ...(filters.fleet ? { fleet: { name: filters.fleet } } : {}),
     ...(filters.status ? { status: filters.status } : {}),
