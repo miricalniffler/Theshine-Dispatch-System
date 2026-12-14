@@ -79,8 +79,8 @@ function summaryFor(orders: Order[]): DashboardSummary {
 
 export function OrderDashboard() {
   const [filters, setFilters] = useState<OrderFilters>({ dateMode: "window" });
-  const [orders, setOrders] = useState<Order[]>([]); const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [selected, setSelected] = useState<string[]>([]); const [loading, setLoading] = useState(true);
+  const [orderResult, setOrderResult] = useState<{ requestKey: string; orders: Order[] | null } | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
   const [modal, setModal] = useState<"dispatch" | "customer-contact" | null>(null);
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [detailAction, setDetailAction] = useState<"edit" | "note" | "cancel">("edit");
@@ -95,19 +95,36 @@ export function OrderDashboard() {
   const [gmailSync, setGmailSync] = useState<GmailSyncStatus | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const query = useMemo(() => { const params = new URLSearchParams(); Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); }); return params.toString(); }, [filters]);
+  const requestKey = `${refreshVersion}:${query}`;
+  const currentResult = orderResult?.requestKey === requestKey ? orderResult : null;
+  const loading = !currentResult;
+  const orders = currentResult?.orders ?? [];
+  const summary = currentResult?.orders ? summaryFor(orders) : null;
+  const listMessage = loading ? "正在加载订单…" : currentResult.orders === null ? "无法显示当前筛选结果" : "当前范围没有已核实的订单";
+  const retryOrders = () => setRefreshVersion((version) => version + 1);
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetch(`/api/orders?${query}`, { cache: "no-store" }).then((response) => response.json())
+    const controller = new AbortController();
+    fetch(`/api/orders?${query}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Order request failed");
+        return response.json();
+      })
       .then((orderResponse) => {
-        if (!active) return;
-        const nextOrders = orderResponse.data || [];
-        setOrders(nextOrders);
-        setSummary(summaryFor(nextOrders));
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(orderResponse.data)) throw new Error("Invalid order response");
+        const nextOrders: Order[] = orderResponse.data;
+        const ids = new Set(nextOrders.map((order) => order.id));
+        setOrderResult({ requestKey, orders: nextOrders });
+        setSelected((current) => current.filter((id) => ids.has(id)));
         setLastRefreshedAt(new Date());
-      }).finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [query, refreshVersion]);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setOrderResult({ requestKey, orders: null });
+        setSelected([]);
+      });
+    return () => controller.abort();
+  }, [query, requestKey]);
   useEffect(() => {
     let active = true;
     fetch("/api/import-sync/gmail-iway", { cache: "no-store" })
@@ -178,7 +195,16 @@ export function OrderDashboard() {
       setSyncingGmail(false);
     }
   }
-  const update = (key: keyof OrderFilters, value: string) => { setSelected([]); setFilters((current) => ({ ...current, [key]: value || undefined })); };
+  const update = (key: keyof OrderFilters, value: string) => {
+    if (filters[key] === (value || undefined)) return;
+    setSelected([]);
+    setOrderResult(null);
+    setFilters((current) => ({
+      ...current,
+      ...(key === "dateMode" && value === "range" && !current.startDate ? { startDate: today() } : {}),
+      [key]: value || undefined,
+    }));
+  };
   const allSelected = orders.length > 0 && selected.length === orders.length;
   const toggleOne = (id: string) => setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   return <main className="v3-page">
@@ -192,19 +218,20 @@ export function OrderDashboard() {
       </button>
       <div className={`v3-filters ${mobileFiltersOpen ? "is-open" : ""}`}>
         <select aria-label="日期范围" value={filters.dateMode} onChange={(event) => update("dateMode", event.target.value)}><option value="window">今天至未来 7 日</option><option value="today">今天</option><option value="tomorrow">明天</option><option value="month">本月</option><option value="future">未来全部日期</option><option value="range">自定义日期范围</option></select>
-        {filters.dateMode === "range" && <><input aria-label="开始日期" type="date" value={filters.startDate || today()} onInput={(event) => update("startDate", event.currentTarget.value)} onChange={(event) => update("startDate", event.target.value)}/><input aria-label="结束日期" type="date" value={filters.endDate || ""} onInput={(event) => update("endDate", event.currentTarget.value)} onChange={(event) => update("endDate", event.target.value)}/></>}
+        {filters.dateMode === "range" && <><input aria-label="开始日期" type="date" value={filters.startDate || ""} onInput={(event) => update("startDate", event.currentTarget.value)} onChange={(event) => update("startDate", event.target.value)}/><input aria-label="结束日期" type="date" value={filters.endDate || ""} onInput={(event) => update("endDate", event.currentTarget.value)} onChange={(event) => update("endDate", event.target.value)}/></>}
         <select aria-label="城市" value={filters.city || ""} onChange={(event) => update("city", event.target.value)}><option value="">全部城市</option><option>曼谷</option><option>苏梅</option><option>吉隆坡</option><option>龙目岛</option></select>
         <select aria-label="车队" value={filters.fleet || ""} onChange={(event) => update("fleet", event.target.value)}><option value="">全部车队</option><option>曼谷车队</option><option>苏梅车队</option><option>吉隆坡车队</option><option>龙目岛车队</option></select>
         <select aria-label="异常" value={filters.exception || ""} onChange={(event) => update("exception", event.target.value)}><option value="">全部异常</option>{Object.entries(exceptionLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
         <input aria-label="关键词" placeholder="订单号 / 乘客 / 电话" value={filters.keyword || ""} onChange={(event) => update("keyword", event.target.value)}/>
         <button className="v3-secondary v3-filter-desktop-button" type="button" onClick={() => setMobileFiltersOpen((open) => !open)}>筛选</button>
       </div>
-      <div className="v3-batch"><div><div className="v3-batch-title"><b>{selected.length ? `已选择 ${selected.length} 笔订单` : "先勾选订单"}</b></div><p>可批量生成车队派单、i’way 回传或客人首联内容。客人联系目前只生成内部待发送记录，不会真实发送 WhatsApp。</p></div><div className="v3-batch-actions"><button className="v3-primary" disabled={!selected.length} onClick={() => setModal("dispatch")}>批量生成车队派单</button><button className="v3-secondary" disabled={!selected.length} onClick={() => setModal("customer-contact")}>批量联系客人</button><button className="v3-secondary" disabled={!selected.length} onClick={() => setIwayOrderIds(selected)}>回传 i’way</button><button className="v3-secondary" disabled={!selected.length} onClick={() => setSelected([])}>清除选择</button></div></div>
-      <div className="v3-table-wrap"><table className="v3-orders-table"><colgroup><col className="v3-col-select"/><col className="v3-col-time"/><col className="v3-col-order"/><col className="v3-col-passenger"/><col className="v3-col-fleet"/><col className="v3-col-driver"/></colgroup><thead><tr><th className="v3-select"><label><input aria-label="全选订单" type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? [] : orders.map((order) => order.id))}/>全选</label></th><th>接客时间</th><th>订单号</th><th>乘客 / 路线</th><th>车型 / 车队</th><th>司机 / 车辆</th></tr></thead><tbody>
-        {loading ? <tr><td colSpan={6} className="v3-empty">正在加载订单…</td></tr> : !orders.length ? <tr><td colSpan={6} className="v3-empty">当前范围没有已核实的订单</td></tr> : orders.map((order) => <tr key={order.id}><td className="v3-select"><label><input aria-label={`选择 ${order.orderNo}`} type="checkbox" checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)}/>选择</label></td><td className="v3-time-cell"><b>{order.serviceDate.slice(5).replace("-", "/")} {order.pickupTime}</b><small>{order.city}</small></td><td className="v3-order-cell"><Link onClick={(event) => { event.preventDefault(); setDetailAction("edit"); setDetailOrder(order); }} href={`/orders/${order.id}`}>{order.orderNo}</Link><GmailBadge order={order}/>{order.latestExceptionNote && <small className="v3-exception-note" title={order.latestExceptionNote}>备注：{order.latestExceptionNote}</small>}{order.status === "CANCELLED" && <small className="v3-cancel-reason" title={order.cancelReason || "未记录"}>已取消：{order.cancelReason || "未记录"}</small>}</td><td className="v3-passenger-cell"><span className="v3-primary-line">{order.passengerName}</span><small title={order.route}>{order.route}</small></td><td className="v3-fleet-cell"><span className="v3-primary-line">{order.vehicleType}</span><small title={order.fleetName}>{order.fleetName}</small></td><td className="v3-driver-cell"><DriverVehicle order={order} />{order.status !== "CANCELLED" && <div className="v3-driver-actions"><Link className="v3-edit-return" href={`/orders/${order.id}/return-info`}>修改回传信息</Link><Link className="v3-change-vehicle" href={`/driver-details?orderId=${order.id}&action=reassign`}>换车/换司机</Link></div>}</td></tr>)}
+      {currentResult?.orders === null && <div role="alert">订单加载失败。 <button className="v3-secondary" type="button" onClick={retryOrders}>重新加载订单</button></div>}
+      <div className="v3-batch"><div><div className="v3-batch-title"><b>{selected.length ? `已选择 ${selected.length} 笔订单` : "先勾选订单"}</b></div><p>可批量生成车队派单、i’way 回传或客人首联内容。客人联系目前只生成内部待发送记录，不会真实发送 WhatsApp。</p></div><div className="v3-batch-actions"><button className="v3-primary" disabled={loading || !orders.length || !selected.length} onClick={() => setModal("dispatch")}>批量生成车队派单</button><button className="v3-secondary" disabled={loading || !orders.length || !selected.length} onClick={() => setModal("customer-contact")}>批量联系客人</button><button className="v3-secondary" disabled={loading || !orders.length || !selected.length} onClick={() => setIwayOrderIds(selected)}>回传 i’way</button><button className="v3-secondary" disabled={loading || !orders.length || !selected.length} onClick={() => setSelected([])}>清除选择</button></div></div>
+      <div className="v3-table-wrap"><table className="v3-orders-table"><colgroup><col className="v3-col-select"/><col className="v3-col-time"/><col className="v3-col-order"/><col className="v3-col-passenger"/><col className="v3-col-fleet"/><col className="v3-col-driver"/></colgroup><thead><tr><th className="v3-select"><label><input aria-label="全选订单" type="checkbox" disabled={!orders.length} checked={allSelected} onChange={() => setSelected(allSelected ? [] : orders.map((order) => order.id))}/>全选</label></th><th>接客时间</th><th>订单号</th><th>乘客 / 路线</th><th>车型 / 车队</th><th>司机 / 车辆</th></tr></thead><tbody>
+        {!orders.length ? <tr><td colSpan={6} className="v3-empty">{listMessage}</td></tr> : orders.map((order) => <tr key={order.id}><td className="v3-select"><label><input aria-label={`选择 ${order.orderNo}`} type="checkbox" checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)}/>选择</label></td><td className="v3-time-cell"><b>{order.serviceDate.slice(5).replace("-", "/")} {order.pickupTime}</b><small>{order.city}</small></td><td className="v3-order-cell"><Link onClick={(event) => { event.preventDefault(); setDetailAction("edit"); setDetailOrder(order); }} href={`/orders/${order.id}`}>{order.orderNo}</Link><GmailBadge order={order}/>{order.latestExceptionNote && <small className="v3-exception-note" title={order.latestExceptionNote}>备注：{order.latestExceptionNote}</small>}{order.status === "CANCELLED" && <small className="v3-cancel-reason" title={order.cancelReason || "未记录"}>已取消：{order.cancelReason || "未记录"}</small>}</td><td className="v3-passenger-cell"><span className="v3-primary-line">{order.passengerName}</span><small title={order.route}>{order.route}</small></td><td className="v3-fleet-cell"><span className="v3-primary-line">{order.vehicleType}</span><small title={order.fleetName}>{order.fleetName}</small></td><td className="v3-driver-cell"><DriverVehicle order={order} />{order.status !== "CANCELLED" && <div className="v3-driver-actions"><Link className="v3-edit-return" href={`/orders/${order.id}/return-info`}>修改回传信息</Link><Link className="v3-change-vehicle" href={`/driver-details?orderId=${order.id}&action=reassign`}>换车/换司机</Link></div>}</td></tr>)}
       </tbody></table></div>
       <div className="v3-mobile-orders" aria-live="polite">
-        {loading ? <p className="v3-mobile-empty">正在加载订单…</p> : !orders.length ? <p className="v3-mobile-empty">当前范围没有已核实的订单</p> : orders.map((order) => <article className="v3-mobile-order" key={order.id}>
+        {!orders.length ? <p className="v3-mobile-empty">{listMessage}</p> : orders.map((order) => <article className="v3-mobile-order" key={order.id}>
           <header><label className="v3-mobile-select"><input aria-label={`选择 ${order.orderNo}`} type="checkbox" checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)}/>选择</label></header>
           <div className="v3-mobile-order-main"><div><b>{order.serviceDate.slice(5).replace("-", "/")} {order.pickupTime}</b><small>{order.city} · {order.fleetName}</small></div><Link onClick={(event) => { event.preventDefault(); setDetailAction("edit"); setDetailOrder(order); }} href={`/orders/${order.id}`}>{order.orderNo}</Link></div>
           {order.latestExceptionNote && <p className="v3-exception-note">备注：{order.latestExceptionNote}</p>}{order.status === "CANCELLED" && <p className="v3-cancel-reason">已取消：{order.cancelReason || "未记录"}</p>}<p className="v3-mobile-passenger">{order.passengerName}</p><p className="v3-mobile-route">{order.route}</p>
