@@ -643,3 +643,27 @@ model WebPushSubscription {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+model OrderPushSettings {
+  id             Int     @id @default(1)
+  todayNew       Boolean @default(true)
+  tomorrowNew    Boolean @default(true)
+  cancellation   Boolean @default(true)
+  change         Boolean @default(true)
+}
+
+model OrderPushEvent {
+  id              BigInt    @id @default(autoincrement())
+  orderNumber     String
+  eventType       String
+  occurredAt      DateTime  @default(now())
+  claimedAt       DateTime?
+  sentAt          DateTime?
+  status          String    @default("PENDING")
+  failureReason   String?
+  payload         Json
+  sentCount       Int       @default(0)
+  failedCount     Int       @default(0)
+
+  @@index([status, occurredAt])
+}

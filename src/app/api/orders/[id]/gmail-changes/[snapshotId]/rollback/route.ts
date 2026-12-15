@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
@@ -29,5 +30,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   if (result.kind === "missing") return failure("SNAPSHOT_NOT_AVAILABLE", "此 Gmail 修改记录不存在，或已经回滚。", undefined, 409);
   if (result.kind === "conflict") return failure("ROLLBACK_CONFLICT", "订单在此后已有人工或更新邮件改动，为避免覆盖，已拒绝回滚。", undefined, 409);
+  scheduleOrderPushDelivery();
   return success(result);
 }

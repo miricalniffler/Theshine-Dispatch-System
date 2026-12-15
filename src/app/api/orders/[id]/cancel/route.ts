@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { db } from "@/lib/db";
 import { failure, success } from "@/lib/api-response";
 
@@ -20,5 +21,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (result === "already") return failure("ALREADY_CANCELLED", "该订单已经取消。", undefined, 409);
   if (result === "completed") return failure("COMPLETED_ORDER", "已完成订单不能直接取消，请记录异常。", undefined, 409);
   if (result === "changed") return failure("ORDER_CHANGED", "订单状态刚刚发生变化，请刷新后重试。", undefined, 409);
+  scheduleOrderPushDelivery();
   return success({ status: "CANCELLED" });
 }

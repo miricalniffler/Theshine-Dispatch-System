@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { parseCompactIwayOrEsfortyOrder, parseIwayLabelledOrder } from "../src/app/api/orders/import/parse/route";
+import { parseCompactIwayOrEsfortyOrder, parseIwayLabelledOrder } from "../src/features/import/manual-order-parsers";
 
 test("可解析 WhatsApp / Telegram 常见的 iWay 紧凑订单，保留空缺字段供人工核对", () => {
   const parsed = parseCompactIwayOrEsfortyOrder(`949 810

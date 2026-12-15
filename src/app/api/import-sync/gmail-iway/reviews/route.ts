@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { failure, success } from "@/lib/api-response";
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
     const row = await db.importedSourceMessage.findUnique({ where: { id: body.id } });
     if (!row || row.connector !== connector || row.action !== openAction) return failure("REVIEW_CHANGED", "异常记录已处理或不存在。", undefined, 409);
     try {
+      scheduleOrderPushDelivery();
       const result = await ingestLifecycle(JSON.parse(row.sourceText).message, true);
       await db.importSyncRun.create({ data: { connector, status: "SUCCEEDED", completedAt: new Date(), cancelledCount: result === "cancelled" || result === "cancelledReview" ? 1 : 0, updatedCount: result === "amended" ? 1 : 0, skippedCount: result === "skipped" ? 1 : 0 } });
       return success({ result });

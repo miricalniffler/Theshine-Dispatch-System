@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { failure, success } from "@/lib/api-response";
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
   if (parsed.data.targetEnvironment !== process.env.IWAY_GMAIL_TARGET_ENVIRONMENT?.trim()) {
     return failure("GMAIL_SYNC_WRONG_TARGET", "Gmail 同步目标环境不匹配，已拒绝导入。", undefined, 409);
   }
+  scheduleOrderPushDelivery();
   try { return success(await ingestGmailIwayMessages(parsed.data.messages)); }
   catch { return failure("GMAIL_SYNC_FAILED", "Gmail 订单同步失败；请稍后重试。", undefined, 502); }
 }

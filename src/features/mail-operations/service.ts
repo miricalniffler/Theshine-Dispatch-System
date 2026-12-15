@@ -1,4 +1,4 @@
-import * as webpush from "web-push";
+import { sendWebPush, webPushConfigured } from "@/lib/web-push";
 import { db } from "@/lib/db";
 import { isQwenConfigured, qwenJson } from "@/features/assist/qwen";
 
@@ -26,16 +26,13 @@ function extraction(text: string) {
 }
 
 async function notify(message: { id: string; category: string; subject: string }) {
-  const publicKey = process.env.NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY;
-  const privateKey = process.env.WEB_PUSH_PRIVATE_KEY;
-  const contact = process.env.WEB_PUSH_CONTACT;
-  if (!publicKey || !privateKey || !contact) return;
-  webpush.setVapidDetails(contact, publicKey, privateKey);
+  if (!webPushConfigured()) return;
   const subscriptions = await db.webPushSubscription.findMany();
-  await Promise.all(subscriptions.map(async (item) => {
-    try { await webpush.sendNotification({ endpoint: item.endpoint, keys: { p256dh: item.p256dh, auth: item.auth } }, JSON.stringify({ title: message.category === "COMPLAINT" ? "吉隆坡投诉待处理" : "吉隆坡询价待处理", body: message.subject.slice(0, 120), url: `/mail-operations/${message.id}` })); }
-    catch (error: any) { if (error?.statusCode === 404 || error?.statusCode === 410) await db.webPushSubscription.delete({ where: { id: item.id } }).catch(() => undefined); }
-  }));
+  await Promise.all(subscriptions.map((item) => sendWebPush(item, {
+    title: message.category === "COMPLAINT" ? "吉隆坡投诉待处理" : "吉隆坡询价待处理",
+    body: message.subject.slice(0, 120),
+    url: `/mail-operations/${message.id}`,
+  })));
 }
 
 export async function ingestMailOperations(messages: IncomingMail[]) {

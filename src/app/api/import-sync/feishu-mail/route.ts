@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { getFeishuSyncStatus } from "@/features/import/feishu-sync";
 import { executeManualFeishuSync } from "@/features/import/manual-feishu-sync";
 import { listConnectorStatus } from "@/features/import/connectors";
@@ -39,6 +40,7 @@ export async function POST() {
     where: { connector: "feishu-mail", status: "REQUESTED" },
     data: { status: "FAILED", completedAt: new Date(), errorMessage: "旧版本地同步请求未执行；现已改由服务器直接同步。" },
   });
+  scheduleOrderPushDelivery();
   const result = await executeManualFeishuSync();
   if (result.kind === "completed") return success({ completed: true, ...result.summary });
   if (result.kind === "in-progress") return success({ completed: false, alreadyRunning: true, runId: result.runId, message: result.message });

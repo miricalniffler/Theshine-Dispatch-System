@@ -1,3 +1,4 @@
+import { scheduleOrderPushDelivery } from "@/features/order-notifications/delivery";
 import { db } from "@/lib/db";
 import { failure, success } from "@/lib/api-response";
 import { NextRequest } from "next/server";
@@ -34,5 +35,6 @@ export async function POST(request: NextRequest) {
     await tx.activityLog.create({ data: { orderId: created.id, action: "订单已导入", actor: "运营人员", metadata: JSON.stringify({ sourceType: source.type, sourceFormat: source.format, sourceVerified: true }) } });
     return created;
   });
+  scheduleOrderPushDelivery();
   return success({ order, message: missing.length ? "订单已保存为待核对。" : "订单已按城市自动分配车队，等待派单。" });
 }

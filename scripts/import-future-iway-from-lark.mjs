@@ -354,12 +354,29 @@ async function main() {
   throw lastError;
 }
 
+async function requestOrderPushDelivery() {
+  const token = process.env.TEAM_ACCESS_TOKEN;
+  if (dryRun || !token || process.env.ORDER_PUSH_ENABLED !== "true") return;
+  try {
+    const response = await fetch("https://dispatch.theshinetrip.com/api/order-notifications/deliver", {
+      method: "POST",
+      headers: { Cookie: `iway-team-access=${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch {
+    console.error("未能调用订单推送服务，订单同步结果已保留。");
+  }
+}
+
 main().catch(async (error) => {
   if (syncRequestId) {
     await db.importSyncRun.update({ where: { id: syncRequestId }, data: { status: "FAILED", completedAt: new Date(), errorMessage: error instanceof Error ? error.message : "未知同步错误" } });
   }
   throw error;
 }).finally(async () => {
+  await requestOrderPushDelivery();
   clearTimeout(hardStopTimer);
   await db.$disconnect();
 });
